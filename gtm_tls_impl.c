@@ -311,20 +311,18 @@ STATICFNDEF int ssl_error(gtm_tls_socket_t *tls_sock, int err, long verify_resul
 		 * (1) On an unexpected EOF, versions before OpenSSL 3.0 returned SSL_ERROR_SYSCALL, nothing was added
 		 *	to the error stack, and errno was 0.
 		 * (2) Since OpenSSL 3.0 the returned error is SSL_ERROR_SSL with a meaningful error on the error stack.
+		 * (3) OpenSSL 3.0 and later still return SSL_ERROR_SYSCALL with nothing on the error stack and errno 0
+		 *	when called on a connection for which an earlier call already returned SSL_ERROR_SYSCALL or
+		 *	SSL_ERROR_SSL.
 		 *
-		 * This is taken care of by setting tls_errno to ECONNRESET through the OPENSSL_VERSION_MAJOR checks below.
+		 * This is taken care of by setting tls_errno to ECONNRESET below, for (1) and (3) when errno is 0 and
+		 * for (2) through the OPENSSL_VERSION_MAJOR check in the SSL_ERROR_SSL case.
 		 */
 		case SSL_ERROR_SYSCALL:
 			tls_errno = errno;
 			SSL_DPRINT(stderr, "SSL_ERROR_SYSCALL: %d\n", tls_errno);
-#			if OPENSSL_VERSION_MAJOR < 3
 			if (0 == tls_errno)   /* If no error at underlying socket, consider a connection reset */
-				tls_errno = ECONNRESET;	/* This handles (1) in the above ECONNRESET comment block */
-#			else
-			assert(tls_errno);	/* A 0 value of errno in the SSL_ERROR_SYSCALL case should not happen with
-						 * OpenSSL 3 per (2) above. Hence this assert.
-						 */
-#			endif
+				tls_errno = ECONNRESET;	/* This handles (1) and (3) in the above ECONNRESET comment block */
 			gtm_tls_set_error(tls_sock, "SSL_ERROR_SYSCALL: %s", strerror(tls_errno));
 			tls_sock->flags |= GTMTLS_OP_NOSHUTDOWN;
 			break;
@@ -2190,10 +2188,26 @@ int gtm_tls_get_conn_info(gtm_tls_socket_t *socket, gtm_tls_conn_info *conn_info
 	return -1;
 }
 
+/* ssl_error() sets GTMTLS_OP_NOSHUTDOWN for SSL_ERROR_SYSCALL and SSL_ERROR_SSL. "man SSL_get_error" says of both that "no
+ * further I/O operations should be performed on the connection". So gtm_tls_send() and gtm_tls_recv() use this macro to
+ * report such a connection as reset without calling SSL_write() or SSL_read(). gtm_tls_get_error() continues to return the
+ * text of the error that ended the connection. gtm_tls_socket_close() does not use this macro, because it must still free
+ * the connection and succeed. It skips only SSL_shutdown() for such a connection.
+ */
+#define	RETURN_IF_CONNECTION_FAILED(SOCKET)		\
+{							\
+	if (GTMTLS_OP_NOSHUTDOWN & (SOCKET)->flags)	\
+	{						\
+		tls_errno = ECONNRESET;			\
+		return -1;				\
+	}						\
+}
+
 int gtm_tls_send(gtm_tls_socket_t *socket, char *buf, int send_len)
 {
 	int		rv;
 
+	RETURN_IF_CONNECTION_FAILED(socket);
 	rv = SSL_write(socket->ssl, buf, send_len);
 	if (0 >= rv)
 		return ssl_error(socket, rv, X509_V_OK);
@@ -2204,6 +2218,7 @@ int gtm_tls_recv(gtm_tls_socket_t * socket, char *buf, int recv_len)
 {
 	int		rv;
 
+	RETURN_IF_CONNECTION_FAILED(socket);
 	rv = SSL_read(socket->ssl, buf, recv_len);
 #ifdef DEBUG
 	/* Emulate an error condition in case of WBTEST_REPL_TLS_RECONN white box*/
