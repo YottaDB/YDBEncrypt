@@ -17,8 +17,7 @@
 #################################################################
 
 # Default configuration parameters. These values can be overridden by passing different values to build different build targets. For
-# the list of available build targets, see below.
-image = DEBUG
+# the list of available build targets, see below. The default value of `image' is set further below, after $ydb_dist is verified.
 thirdparty = gcrypt
 algo = AES256CFB
 # Add options for code scanning service
@@ -32,6 +31,23 @@ $(error $$ydb_dist not defined!)
 endif
 
 DISTDIR = $(ydb_dist)
+
+# Unless `image' is specified, build a debug plugin (asserts and white box test code enabled, no optimization) for a Debug build of
+# YottaDB and a production plugin (no asserts, optimized) otherwise. "yottadb -version" reports the build type as "Debug" or
+# "Production" (YottaDB releases before r2.06 do not report a build type and get a production plugin).
+# The test uses the GNU make function $(origin image), which returns "undefined" only if `image' got no value from anywhere. It
+# returns "command line" for "make image=PRO", "environment" for an `image' environment variable and "file" for an assignment in
+# this Makefile, so an explicit choice is never replaced by the build type, not even "make image=" (an empty value, which builds a
+# production plugin). An unrelated environment variable named `image' also counts as a choice, so if one is set, unset it or pass
+# "image=DEBUG" or "image=PRO" to make.
+ifeq ($(origin image),undefined)
+	YDB_BUILD_TYPE := $(shell $(DISTDIR)/yottadb -version 2>/dev/null | sed -n 's/^Build Type: *//p')
+	ifeq ($(YDB_BUILD_TYPE),Debug)
+		image = DEBUG
+	else
+		image = PRO
+	endif
+endif
 PLUGINDIR = $(DISTDIR)/plugin
 GTMCRYPTDIR = $(PLUGINDIR)/gtmcrypt
 CURDIR = `pwd`
@@ -70,7 +86,8 @@ install_targ = libgtmcrypt_$(thirdparty)_$(algo).so
 
 # Setup build type -- debug or production.
 ifneq ($(image),DEBUG)
-	debug_flag =
+	# -DNDEBUG disables assert() in the source files that use the C library assert() irrespective of DEBUG
+	debug_flag = -DNDEBUG
 	optimize = -O2
 else
 	ifneq ($(scan),TRUE)

@@ -48,6 +48,8 @@ To install YDBEncrypt without using `ydbinstall.sh`, you can build it from sourc
 make && sudo --preserve-env=ydb_dist,ydb_icu_version make install
 ```
 
+`make` builds a debug plugin (asserts enabled, no optimization) if `$ydb_dist` is a Debug build of YottaDB, and a production plugin (no asserts, optimized) otherwise. Specify `image=DEBUG` or `image=PRO` with both `make` commands to choose one.
+
 ## Contributing
 
 To contribute or help with further development, [fork the repository](https://docs.gitlab.com/ee/gitlab-basics/fork-project.html), clone your fork to a local copy and begin contributing! Please also set up the pre-commit script to automatically enforce some coding conventions. Assuming you are in the top-level directory, the following will work:
