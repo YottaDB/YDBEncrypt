@@ -574,6 +574,21 @@ int gtm_tls_version(int caller_version)
 	return GTM_TLS_API_VERSION;
 }
 
+int gtm_tls_plaintext_fallback(gtm_tls_ctx_t *tls_ctx, const char *id)
+{
+	int	use_plaintext_fallback;
+	char	cfg_path[MAX_CONFIG_LOOKUP_PATHLEN];
+
+	/* Start with the "tls.plaintext-fallback" setting that gtm_tls_init() saved */
+	use_plaintext_fallback = (GTMTLS_OP_PLAINTEXT_FALLBACK & tls_ctx->flags) ? 1 : 0;
+	if ('\0' != id[0])
+	{	/* use_plaintext_fallback is unchanged if "tls.<id>.plaintext-fallback" is not present */
+		SNPRINTF(cfg_path, MAX_CONFIG_LOOKUP_PATHLEN, "tls.%s.plaintext-fallback", id);
+		(void)config_lookup_int(&gtm_tls_cfg, cfg_path, &use_plaintext_fallback);
+	}
+	return (0 < use_plaintext_fallback) ? 1 : 0;
+}
+
 gtm_tls_ctx_t *gtm_tls_init(int version, int flags)
 {
 	const char		*CAfile = NULL, *CApath = NULL, *crl, *CAptr, *cipher_list, *options_string, *verify_mode_string;
@@ -1503,13 +1518,11 @@ gtm_tls_socket_t *gtm_tls_socket(gtm_tls_ctx_t *tls_ctx, gtm_tls_socket_t *prev_
 		SSL_set_mode(ssl, SSL_MODE_ENABLE_PARTIAL_WRITE);
 	}
 	/* Carry forward the main configuration fallback settings */
-	use_plaintext_fallback = (GTMTLS_OP_PLAINTEXT_FALLBACK & tls_ctx->flags);
+	use_plaintext_fallback = gtm_tls_plaintext_fallback(tls_ctx, id);
 	use_pha_fallback = (GTMTLS_OP_PHA_EXT_FALLBACK & tls_ctx->flags);
 	if ('\0' != id[0])
 	{
-		/* use_(plaintext|pha)_fallback are unchanged if not present */
-		SNPRINTF(cfg_path, MAX_CONFIG_LOOKUP_PATHLEN, "tls.%s.plaintext-fallback", id);
-		(void)config_lookup_int(cfg, cfg_path, &use_plaintext_fallback);
+		/* use_pha_fallback is unchanged if not present */
 		SNPRINTF(cfg_path, MAX_CONFIG_LOOKUP_PATHLEN, "tls.%s.post-handshake-fallback", id);
 		(void)config_lookup_int(cfg, cfg_path, &use_pha_fallback);
 		SNPRINTF(cfg_path, MAX_CONFIG_LOOKUP_PATHLEN, "tls.%s.ssl-options", id);
