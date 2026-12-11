@@ -2,7 +2,7 @@
 
 #################################################################
 #								#
-# Copyright (c) 2022-2025 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2022-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -21,6 +21,13 @@ exit_status=0
 
 # Clone the YDB repo. It will be in a subdirectory called YDB.
 git clone https://gitlab.com/YottaDB/DB/YDB.git
+
+# Compare with the YDB MR from a branch of the same name, if there is one, else with the YDB master branch
+ydb_ref=$(./ci/ydb_mr_ref.sh)
+if [ "$ydb_ref" != "master" ] ; then
+	git -C YDB fetch origin "$ydb_ref:ydb-mr"
+	git -C YDB checkout ydb-mr
+fi
 
 status=0
 

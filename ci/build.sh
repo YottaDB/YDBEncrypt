@@ -2,7 +2,7 @@
 
 #################################################################
 #								#
-# Copyright (c) 2020-2024 YottaDB LLC and/or its subsidiaries.	#
+# Copyright (c) 2020-2026 YottaDB LLC and/or its subsidiaries.	#
 # All rights reserved.						#
 #								#
 #	This source code contains the intellectual property	#
@@ -26,6 +26,27 @@ if [ -z "${ydb_dist}" ]; then
 fi
 set -u
 
+# The plugin build takes the header files that $ydb_dist has before those of this repo (-I $(ydb_dist) comes first in the
+# Makefile), and $ydb_dist has the YottaDB master build of the docker image. If there is a YDB MR from a branch of the
+# same name, replace each header file of $ydb_dist with the one of that MR, so that a plugin change that needs a change
+# to such a header file builds before the YDB MR merges.
+ydb_ref=$(./ci/ydb_mr_ref.sh)
+if [ "$ydb_ref" != "master" ] ; then
+	git init -q ydb_src
+	git -C ydb_src fetch -q --depth 1 https://gitlab.com/YottaDB/DB/YDB.git "$ydb_ref"
+	git -C ydb_src checkout -q FETCH_HEAD
+	for hdr in "$ydb_dist"/*.h ; do
+		name=${hdr##*/}
+		for dir in "sr_$(uname -m)" sr_linux sr_unix sr_port ; do
+			if [ -f "ydb_src/$dir/$name" ] ; then
+				echo "# Using $dir/$name of $ydb_ref"
+				cp "ydb_src/$dir/$name" "$hdr"
+				break
+			fi
+		done
+	done
+	rm -rf ydb_src
+fi
 mkdir -p warnings
 # Record the warnings, but if `make` fails, say why instead of silently exiting.
 echo "# Randomly choose to build Debug or Release build"
